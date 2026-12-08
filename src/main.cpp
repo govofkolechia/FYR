@@ -18,6 +18,7 @@
 #include <QRegularExpression>
 #include <QHeaderView>
 #include <QScrollArea>
+#include <QStyle>
 
 struct Package {
     QString name;
@@ -268,15 +269,15 @@ private:
                       "Try a package name such as firefox, vlc, or kate.");
             return;
         }
-        runZypper({"--non-interactive", "search", "--details", term}, 0);
+        runZypper({"--non-interactive", "--no-refresh", "search", "--details", term}, 0);
     }
 
     void loadInstalled() {
-        runZypper({"--non-interactive", "search", "--installed-only", "--details"}, 1);
+        runZypper({"--non-interactive", "--no-refresh", "search", "--installed-only", "--details"}, 1);
     }
 
     void loadUpdates() {
-        runZypper({"--non-interactive", "list-updates"}, 2);
+        runZypper({"--non-interactive", "--no-refresh", "list-updates"}, 2);
     }
 
     void runZypper(const QStringList &arguments, int section) {
