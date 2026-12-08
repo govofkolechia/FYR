@@ -93,6 +93,7 @@ public:
         trailing->addWidget(inspect, 0, Qt::AlignRight);
         outer->addLayout(trailing);
         setCursor(Qt::PointingHandCursor);
+        setAttribute(Qt::WA_TransparentForMouseEvents);
     }
 };
 
