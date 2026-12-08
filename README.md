@@ -1,17 +1,23 @@
 # FYR
 
-**FYR** is an independent graphical package manager for openSUSE Tumbleweed, built with Qt 6 and C++.
+**FYR — Package Observatory** is an independent graphical package manager for openSUSE Tumbleweed, built with Qt 6 and C++.
 
-The current milestone is a polished, read-only package browser. It queries zypper in the background and presents package information as native GUI rows—never as terminal output.
+FYR is designed as a focused desktop instrument for inspecting software on your system: a distinctive graphite interface, restrained copper accents, clear package records, and no dashboard clutter.
 
-## Current features
+## Current milestone
 
-- Discover packages by name or description
+A read-only package browser backed by zypper.
+
+- Search available packages by name or description
 - Browse installed packages
-- Review available updates
-- Native Qt 6 interface with a light, modern visual design
-- Friendly status and error messages
-- Read-only operation: no package changes are performed
+- Review updates reported by zypper
+- Open package records to inspect version, architecture, repository, and status
+- Run queries in the background
+- Present readable status and error messages instead of terminal output
+
+## Safety boundary
+
+This milestone does not install, remove, or update packages. Queries use `--no-refresh`, so FYR does not trigger a repository refresh. Future system-changing operations must show a transaction preview and require explicit user confirmation.
 
 ## Requirements
 
@@ -37,10 +43,6 @@ cmake --build build --parallel
 ./build/fyr
 ```
 
-## Safety boundary
-
-This milestone only runs read-only zypper queries. Installing, removing, or updating packages is not implemented. Future package-changing operations must show a transaction preview and require explicit confirmation.
-
 ## Project status
 
-Early development. Package output parsing and behavior should be tested on openSUSE Tumbleweed before relying on it.
+Early development. The interface and package-output parsing need to be built and tested on openSUSE Tumbleweed. Package metadata and available fields depend on zypper's output and enabled repositories.
