@@ -19,6 +19,7 @@
 #include <QHeaderView>
 #include <QScrollArea>
 #include <QStyle>
+#include <QIcon>
 
 struct Package {
     QString name;
