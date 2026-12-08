@@ -11,15 +11,17 @@
 #include <QHBoxLayout>
 #include <QFrame>
 #include <QProcess>
+#include <QDialog>
+#include <QFormLayout>
 #include <QMessageBox>
-#include <QProgressBar>
-#include <QTimer>
 #include <QFont>
 #include <QRegularExpression>
 #include <QHeaderView>
 #include <QScrollArea>
 #include <QStyle>
 #include <QIcon>
+#include <QAbstractItemView>
+#include <QSizePolicy>
 
 struct Package {
     QString name;
@@ -31,72 +33,143 @@ struct Package {
     QString status;
 };
 
+static QString valueOr(const QString &value, const QString &fallback) {
+    return value.trimmed().isEmpty() ? fallback : value.trimmed();
+}
+
 class PackageRow final : public QFrame {
 public:
-    explicit PackageRow(const Package &package, const QString &section, QWidget *parent = nullptr)
+    explicit PackageRow(const Package &package, int section, QWidget *parent = nullptr)
         : QFrame(parent) {
         setObjectName("packageRow");
         auto *outer = new QHBoxLayout(this);
-        outer->setContentsMargins(16, 12, 16, 12);
-        outer->setSpacing(14);
+        outer->setContentsMargins(15, 13, 15, 13);
+        outer->setSpacing(15);
 
-        auto *icon = new QLabel;
-        icon->setObjectName("packageIcon");
-        icon->setAlignment(Qt::AlignCenter);
-        icon->setFixedSize(42, 42);
-        QIcon packageIcon = QIcon::fromTheme(package.name);
-        if (packageIcon.isNull())
-            packageIcon = QIcon::fromTheme("package-x-generic");
-        if (packageIcon.isNull())
-            packageIcon = QApplication::style()->standardIcon(QStyle::SP_FileIcon);
-        icon->setPixmap(packageIcon.pixmap(24, 24));
-        outer->addWidget(icon, 0, Qt::AlignVCenter);
+        auto *glyph = new QLabel;
+        glyph->setObjectName("packageGlyph");
+        glyph->setAlignment(Qt::AlignCenter);
+        glyph->setFixedSize(38, 38);
+        QIcon icon = QIcon::fromTheme("package-x-generic");
+        if (icon.isNull())
+            icon = QApplication::style()->standardIcon(QStyle::SP_FileIcon);
+        glyph->setPixmap(icon.pixmap(21, 21));
+        outer->addWidget(glyph, 0, Qt::AlignVCenter);
 
         auto *details = new QVBoxLayout;
         details->setSpacing(4);
         auto *name = new QLabel(package.name);
         name->setObjectName("packageName");
-        auto *summary = new QLabel(package.summary.isEmpty()
-                                       ? QStringLiteral("No description provided by the repository.")
-                                       : package.summary);
+        auto *summary = new QLabel(valueOr(package.summary, "No repository description available."));
         summary->setObjectName("packageSummary");
-        summary->setWordWrap(false);
         summary->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        summary->setWordWrap(false);
         details->addWidget(name);
         details->addWidget(summary);
 
-        QString metadata = package.version;
+        QString meta = valueOr(package.version, "version unavailable");
         if (!package.architecture.isEmpty())
-            metadata += QStringLiteral("  ·  ") + package.architecture;
+            meta += "   /   " + package.architecture;
         if (!package.repository.isEmpty())
-            metadata += QStringLiteral("  ·  ") + package.repository;
-        auto *meta = new QLabel(metadata);
-        meta->setObjectName("packageMeta");
-        details->addWidget(meta);
+            meta += "   /   " + package.repository;
+        auto *metadata = new QLabel(meta);
+        metadata->setObjectName("packageMeta");
+        details->addWidget(metadata);
         outer->addLayout(details, 1);
 
-        if (section == "Updates" && !package.availableVersion.isEmpty()) {
-            auto *version = new QLabel(QStringLiteral("→  ") + package.availableVersion);
-            version->setObjectName("updateVersion");
-            outer->addWidget(version, 0, Qt::AlignVCenter);
-        } else if (section == "Installed") {
-            auto *badge = new QLabel("INSTALLED");
-            badge->setObjectName("installedBadge");
-            outer->addWidget(badge, 0, Qt::AlignVCenter);
+        auto *trailing = new QVBoxLayout;
+        trailing->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        if (section == 2 && !package.availableVersion.isEmpty()) {
+            auto *version = new QLabel("UPDATE TO  " + package.availableVersion);
+            version->setObjectName("updateTag");
+            trailing->addWidget(version);
         } else {
-            auto *badge = new QLabel(package.status.isEmpty() ? "PACKAGE" : package.status.toUpper());
-            badge->setObjectName("packageBadge");
-            outer->addWidget(badge, 0, Qt::AlignVCenter);
+            auto *tag = new QLabel(section == 1 ? "ON SYSTEM" : valueOr(package.status, "PACKAGE").toUpper());
+            tag->setObjectName(section == 1 ? "installedTag" : "packageTag");
+            trailing->addWidget(tag);
         }
+        auto *inspect = new QLabel("VIEW  ↗");
+        inspect->setObjectName("inspectHint");
+        trailing->addWidget(inspect, 0, Qt::AlignRight);
+        outer->addLayout(trailing);
+        setCursor(Qt::PointingHandCursor);
+    }
+};
+
+class PackageDetails final : public QDialog {
+public:
+    explicit PackageDetails(const Package &p, QWidget *parent = nullptr) : QDialog(parent) {
+        setWindowTitle("Package record — " + p.name);
+        setMinimumWidth(510);
+        setStyleSheet(R"(
+            QDialog { background: #202326; color: #eeeae2; }
+            QLabel#detailEyebrow { color: #d8794d; font-size: 9px; font-weight: 900; letter-spacing: 2px; }
+            QLabel#detailName { color: #f0ede5; font-size: 27px; font-weight: 800; }
+            QLabel#detailSummary { color: #aaa9a2; font-size: 12px; }
+            QLabel#fieldName { color: #858984; font-size: 10px; font-weight: 800; letter-spacing: 1px; }
+            QLabel#fieldValue { color: #e3e0d8; font-size: 12px; }
+            QFrame#rule { background: #414548; max-height: 1px; }
+            QPushButton { background: #d8794d; color: #201f1d; border: 0; border-radius: 4px; padding: 10px 17px; font-weight: 800; }
+            QPushButton:hover { background: #e58a60; }
+        )");
+        auto *layout = new QVBoxLayout(this);
+        layout->setContentsMargins(28, 27, 28, 24);
+        layout->setSpacing(13);
+        auto *eyebrow = new QLabel("FYR   /   PACKAGE RECORD");
+        eyebrow->setObjectName("detailEyebrow");
+        auto *name = new QLabel(p.name);
+        name->setObjectName("detailName");
+        auto *summary = new QLabel(valueOr(p.summary, "No description was supplied by the repository."));
+        summary->setObjectName("detailSummary");
+        summary->setWordWrap(true);
+        layout->addWidget(eyebrow);
+        layout->addWidget(name);
+        layout->addWidget(summary);
+        auto *rule = new QFrame;
+        rule->setObjectName("rule");
+        rule->setFrameShape(QFrame::HLine);
+        layout->addWidget(rule);
+
+        auto *fields = new QFormLayout;
+        fields->setHorizontalSpacing(30);
+        fields->setVerticalSpacing(14);
+        addField(fields, "VERSION", valueOr(p.version, "Not reported"));
+        addField(fields, "AVAILABLE VERSION", valueOr(p.availableVersion, "Not reported"));
+        addField(fields, "ARCHITECTURE", valueOr(p.architecture, "Not reported"));
+        addField(fields, "REPOSITORY", valueOr(p.repository, "Not reported"));
+        addField(fields, "STATUS", valueOr(p.status, "Not reported"));
+        layout->addLayout(fields);
+        layout->addSpacing(8);
+        auto *note = new QLabel("This record is informational. FYR has not changed your system.");
+        note->setStyleSheet("color:#858984; font-size:10px;");
+        note->setWordWrap(true);
+        layout->addWidget(note);
+        auto *buttons = new QHBoxLayout;
+        buttons->addStretch();
+        auto *close = new QPushButton("CLOSE RECORD");
+        buttons->addWidget(close);
+        layout->addLayout(buttons);
+        connect(close, &QPushButton::clicked, this, &QDialog::accept);
+    }
+
+private:
+    static void addField(QFormLayout *form, const QString &key, const QString &value) {
+        auto *label = new QLabel(key);
+        label->setObjectName("fieldName");
+        auto *content = new QLabel(value);
+        content->setObjectName("fieldValue");
+        content->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        content->setWordWrap(true);
+        form->addRow(label, content);
     }
 };
 
 class FyrWindow final : public QMainWindow {
 public:
     FyrWindow() {
-        setWindowTitle("FYR — Software Observatory");
-        setMinimumSize(900, 620);
-        resize(1180, 760);
+        setWindowTitle("FYR — Package Observatory");
+        setMinimumSize(940, 650);
+        resize(1160, 780);
 
         auto *root = new QWidget;
         root->setObjectName("root");
@@ -106,74 +179,104 @@ public:
 
         auto *sidebar = new QFrame;
         sidebar->setObjectName("sidebar");
-        sidebar->setFixedWidth(224);
+        sidebar->setFixedWidth(205);
         auto *side = new QVBoxLayout(sidebar);
-        side->setContentsMargins(20, 26, 20, 22);
-        side->setSpacing(10);
+        side->setContentsMargins(20, 24, 17, 20);
+        side->setSpacing(8);
 
+        auto *brandRow = new QHBoxLayout;
+        auto *mark = new QLabel("F");
+        mark->setObjectName("brandMark");
+        mark->setFixedSize(29, 29);
+        mark->setAlignment(Qt::AlignCenter);
         auto *brand = new QLabel("FYR");
         brand->setObjectName("brand");
-        auto *tagline = new QLabel("SOFTWARE, UNDER CONTROL.");
-        tagline->setObjectName("brandCaption");
-        side->addWidget(brand);
-        side->addWidget(tagline);
-        side->addSpacing(34);
+        brandRow->addWidget(mark);
+        brandRow->addWidget(brand);
+        brandRow->addStretch();
+        side->addLayout(brandRow);
+        auto *brandCaption = new QLabel("PACKAGE OBSERVATORY");
+        brandCaption->setObjectName("brandCaption");
+        side->addWidget(brandCaption);
+        side->addSpacing(38);
 
-        auto *navLabel = new QLabel("LIBRARY");
+        auto *navLabel = new QLabel("WORKSPACE");
         navLabel->setObjectName("eyebrow");
         side->addWidget(navLabel);
-        discoverButton_ = makeNavButton("Discover", true);
-        installedButton_ = makeNavButton("Installed");
-        updatesButton_ = makeNavButton("Updates");
+        discoverButton_ = makeNavButton("01   Discover", true);
+        installedButton_ = makeNavButton("02   Installed");
+        updatesButton_ = makeNavButton("03   Updates");
         side->addWidget(discoverButton_);
         side->addWidget(installedButton_);
         side->addWidget(updatesButton_);
         side->addStretch();
 
-        auto *systemCard = new QFrame;
-        systemCard->setObjectName("systemCard");
-        auto *systemLayout = new QVBoxLayout(systemCard);
-        systemLayout->setContentsMargins(13, 13, 13, 13);
-        auto *systemTitle = new QLabel("SYSTEM");
-        systemTitle->setObjectName("eyebrow");
-        auto *systemName = new QLabel("openSUSE Tumbleweed");
+        auto *systemRule = new QFrame;
+        systemRule->setObjectName("sideRule");
+        systemRule->setFrameShape(QFrame::HLine);
+        side->addWidget(systemRule);
+        auto *systemLabel = new QLabel("HOST");
+        systemLabel->setObjectName("eyebrow");
+        auto *systemName = new QLabel("openSUSE\nTumbleweed");
         systemName->setObjectName("systemName");
-        auto *systemNote = new QLabel("Read-only mode");
-        systemNote->setObjectName("systemNote");
-        systemLayout->addWidget(systemTitle);
-        systemLayout->addWidget(systemName);
-        systemLayout->addWidget(systemNote);
-        side->addWidget(systemCard);
+        auto *systemMode = new QLabel("●  READ-ONLY SESSION");
+        systemMode->setObjectName("systemMode");
+        side->addWidget(systemLabel);
+        side->addWidget(systemName);
+        side->addSpacing(5);
+        side->addWidget(systemMode);
 
         auto *main = new QWidget;
+        main->setObjectName("mainSurface");
         auto *content = new QVBoxLayout(main);
-        content->setContentsMargins(34, 28, 34, 26);
-        content->setSpacing(18);
+        content->setContentsMargins(37, 27, 37, 22);
+        content->setSpacing(17);
 
-        auto *top = new QHBoxLayout;
-        auto *headingBox = new QVBoxLayout;
+        auto *masthead = new QHBoxLayout;
+        auto *crumb = new QLabel("SOFTWARE INDEX     /     LOCAL REPOSITORIES");
+        crumb->setObjectName("masthead");
+        masthead->addWidget(crumb);
+        masthead->addStretch();
+        status_ = new QLabel("●  STANDING BY");
+        status_->setObjectName("status");
+        masthead->addWidget(status_);
+        content->addLayout(masthead);
+
+        auto *heading = new QHBoxLayout;
+        auto *headingStack = new QVBoxLayout;
+        pageKicker_ = new QLabel("01  —  CATALOGUE");
+        pageKicker_->setObjectName("pageKicker");
         pageTitle_ = new QLabel("Discover");
         pageTitle_->setObjectName("pageTitle");
-        pageSubtitle_ = new QLabel("Explore software available from your repositories.");
+        pageSubtitle_ = new QLabel("A closer look at the software available to this machine.");
         pageSubtitle_->setObjectName("pageSubtitle");
-        headingBox->addWidget(pageTitle_);
-        headingBox->addWidget(pageSubtitle_);
-        top->addLayout(headingBox);
-        top->addStretch();
-        status_ = new QLabel("●  READY");
-        status_->setObjectName("status");
-        top->addWidget(status_, 0, Qt::AlignVCenter);
-        content->addLayout(top);
+        headingStack->addWidget(pageKicker_);
+        headingStack->addWidget(pageTitle_);
+        headingStack->addWidget(pageSubtitle_);
+        heading->addLayout(headingStack);
+        heading->addStretch();
+        content->addLayout(heading);
 
         auto *searchBar = new QHBoxLayout;
         search_ = new QLineEdit;
         search_->setObjectName("search");
-        search_->setPlaceholderText("Search packages by name or description…");
-        searchButton_ = new QPushButton("Search");
+        search_->setPlaceholderText("Search package name or description");
+        search_->setClearButtonEnabled(true);
+        searchButton_ = new QPushButton("SEARCH  ↗");
         searchButton_->setObjectName("primary");
         searchBar->addWidget(search_, 1);
         searchBar->addWidget(searchButton_);
         content->addLayout(searchBar);
+
+        auto *listHeader = new QHBoxLayout;
+        listCaption_ = new QLabel("RESULTS");
+        listCaption_->setObjectName("listCaption");
+        resultCount_ = new QLabel("AWAITING QUERY");
+        resultCount_->setObjectName("resultCount");
+        listHeader->addWidget(listCaption_);
+        listHeader->addStretch();
+        listHeader->addWidget(resultCount_);
+        content->addLayout(listHeader);
 
         stack_ = new QStackedWidget;
         discoverList_ = makePackageList();
@@ -185,11 +288,11 @@ public:
         content->addWidget(stack_, 1);
 
         auto *footer = new QHBoxLayout;
-        footerLabel_ = new QLabel("Package information is read from your enabled repositories.");
-        footerLabel_->setObjectName("footer");
-        footer->addWidget(footerLabel_);
+        auto *footerLabel = new QLabel("NO TRANSACTIONS  /  NO REPOSITORY REFRESH  /  YOUR SYSTEM STAYS YOURS");
+        footerLabel->setObjectName("footer");
+        footer->addWidget(footerLabel);
         footer->addStretch();
-        auto *refresh = new QPushButton("Refresh view");
+        auto *refresh = new QPushButton("RELOAD  ↻");
         refresh->setObjectName("quietButton");
         footer->addWidget(refresh);
         content->addLayout(footer);
@@ -205,6 +308,9 @@ public:
         connect(searchButton_, &QPushButton::clicked, this, [this] { loadDiscover(); });
         connect(search_, &QLineEdit::returnPressed, this, [this] { loadDiscover(); });
         connect(refresh, &QPushButton::clicked, this, [this] { refreshCurrent(); });
+        connect(discoverList_, &QListWidget::itemClicked, this, [this](QListWidgetItem *item) { showPackage(item); });
+        connect(installedList_, &QListWidget::itemClicked, this, [this](QListWidgetItem *item) { showPackage(item); });
+        connect(updatesList_, &QListWidget::itemClicked, this, [this](QListWidgetItem *item) { showPackage(item); });
         showSection(0);
     }
 
@@ -214,6 +320,7 @@ private:
         button->setObjectName(active ? "navActive" : "navButton");
         button->setCursor(Qt::PointingHandCursor);
         button->setCheckable(true);
+        button->setMinimumHeight(39);
         return button;
     }
 
@@ -221,9 +328,10 @@ private:
         auto *list = new QListWidget;
         list->setObjectName("packageList");
         list->setFrameShape(QFrame::NoFrame);
-        list->setSpacing(8);
+        list->setSpacing(0);
         list->setUniformItemSizes(false);
-        list->setSelectionMode(QAbstractItemView::NoSelection);
+        list->setSelectionMode(QAbstractItemView::SingleSelection);
+        list->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
         return list;
     }
 
@@ -238,29 +346,43 @@ private:
     void showSection(int index) {
         currentSection_ = index;
         stack_->setCurrentIndex(index);
-        discoverButton_->setObjectName(index == 0 ? "navActive" : "navButton");
-        installedButton_->setObjectName(index == 1 ? "navActive" : "navButton");
-        updatesButton_->setObjectName(index == 2 ? "navActive" : "navButton");
+        const QStringList titles{"Discover", "Installed", "Updates"};
+        const QStringList subtitles{
+            "A closer look at the software available to this machine.",
+            "The packages currently present on this system.",
+            "Updates reported by your configured repositories."
+        };
+        const QStringList kickers{"01  —  CATALOGUE", "02  —  LOCAL INVENTORY", "03  —  CHANGE REVIEW"};
+        const QStringList captions{"AVAILABLE PACKAGES", "INSTALLED PACKAGES", "AVAILABLE UPDATES"};
+        pageTitle_->setText(titles.at(index));
+        pageSubtitle_->setText(subtitles.at(index));
+        pageKicker_->setText(kickers.at(index));
+        listCaption_->setText(captions.at(index));
+        search_->setVisible(index == 0);
+        searchButton_->setVisible(index == 0);
         for (auto *button : {discoverButton_, installedButton_, updatesButton_}) {
+            const bool active = (button == discoverButton_ && index == 0) ||
+                                (button == installedButton_ && index == 1) ||
+                                (button == updatesButton_ && index == 2);
+            button->setObjectName(active ? "navActive" : "navButton");
             button->style()->unpolish(button);
             button->style()->polish(button);
         }
-        const QStringList titles{"Discover", "Installed", "Updates"};
-        const QStringList subtitles{
-            "Explore software available from your repositories.",
-            "A clear view of the software installed on this system.",
-            "Review available package updates."
-        };
-        pageTitle_->setText(titles.at(index));
-        pageSubtitle_->setText(subtitles.at(index));
-        search_->setVisible(index == 0);
-        searchButton_->setVisible(index == 0);
         if (index == 0 && discoverList_->count() == 0)
-            loadDiscover();
+            showEmpty(discoverList_, "Search the catalogue", "Enter a package name above. FYR will query zypper without refreshing repositories.");
         else if (index == 1 && !installedLoaded_)
             loadInstalled();
         else if (index == 2 && !updatesLoaded_)
             loadUpdates();
+    }
+
+    void showPackage(QListWidgetItem *item) {
+        if (!item || !item->data(Qt::UserRole).canConvert<QStringList>())
+            return;
+        const QStringList d = item->data(Qt::UserRole).toStringList();
+        Package p{d.value(0), d.value(1), d.value(2), d.value(3), d.value(4), d.value(5), d.value(6)};
+        PackageDetails dialog(p, this);
+        dialog.exec();
     }
 
     void refreshCurrent() {
@@ -270,10 +392,10 @@ private:
     }
 
     void loadDiscover() {
-        QString term = search_->text().trimmed();
+        const QString term = search_->text().trimmed();
         if (term.isEmpty()) {
-            showEmpty(discoverList_, "Search for a package to get started.",
-                      "Try a package name such as firefox, vlc, or kate.");
+            showEmpty(discoverList_, "Search the catalogue", "Enter a package name above. FYR will query zypper without refreshing repositories.");
+            resultCount_->setText("AWAITING QUERY");
             return;
         }
         runZypper({"--non-interactive", "--no-refresh", "search", "--details", term}, 0);
@@ -298,11 +420,11 @@ private:
             process_ = nullptr;
         }
 
-        currentRequest_ = section;
         QListWidget *target = listFor(section);
         target->clear();
-        addMessage(target, "Loading packages…", "Contacting zypper in the background.");
-        status_->setText("●  WORKING");
+        addMessage(target, "Reading package records…", "zypper is running in the background. No system changes are being made.");
+        resultCount_->setText("QUERY IN PROGRESS");
+        status_->setText("●  QUERYING");
         searchButton_->setEnabled(false);
 
         auto *proc = new QProcess(this);
@@ -319,17 +441,17 @@ private:
             process_ = nullptr;
             proc->deleteLater();
             searchButton_->setEnabled(true);
-            status_->setText("●  READY");
+            status_->setText("●  STANDING BY");
 
             if (exitStatus != QProcess::NormalExit || exitCode != 0) {
                 showError(listFor(section), friendlyError(stderrText, exitCode));
                 return;
             }
-            const QList<Package> packages = parsePackages(stdoutText, section);
+            const QList<Package> packages = parsePackages(stdoutText);
             populate(listFor(section), packages, section);
             if (section == 1) installedLoaded_ = true;
             if (section == 2) updatesLoaded_ = true;
-            footerLabel_->setText(QString("%1 package%2 found").arg(packages.size()).arg(packages.size() == 1 ? "" : "s"));
+            resultCount_->setText(QString("%1 RECORD%2").arg(packages.size()).arg(packages.size() == 1 ? "" : "S"));
         });
         connect(proc, &QProcess::errorOccurred, this, [this, proc, section](QProcess::ProcessError error) {
             if (process_ != proc || error != QProcess::FailedToStart)
@@ -338,7 +460,7 @@ private:
             proc->deleteLater();
             searchButton_->setEnabled(true);
             status_->setText("●  ERROR");
-            showError(listFor(section), "FYR couldn't start zypper. Check that zypper is installed and available in PATH.");
+            showError(listFor(section), "FYR couldn't start zypper. Check that it is installed and available in PATH.");
         });
         proc->start();
     }
@@ -349,11 +471,11 @@ private:
         return discoverList_;
     }
 
-    static QList<Package> parsePackages(const QString &output, int section) {
+    static QList<Package> parsePackages(const QString &output) {
         QList<Package> result;
         const QStringList lines = output.split('\n');
         QStringList headers;
-        int nameCol = -1, summaryCol = -1, versionCol = -1, archCol = -1, repoCol = -1, availableCol = -1;
+        int nameCol = -1, summaryCol = -1, versionCol = -1, archCol = -1, repoCol = -1, availableCol = -1, statusCol = 0;
         for (const QString &line : lines) {
             const QString trimmed = line.trimmed();
             if (!trimmed.contains('|') || trimmed.startsWith("--"))
@@ -373,6 +495,7 @@ private:
                     else if (h == "arch") archCol = i;
                     else if (h == "repository") repoCol = i;
                     else if (h == "available version") availableCol = i;
+                    else if (h == "s" || h == "status") statusCol = i;
                 }
                 continue;
             }
@@ -380,34 +503,31 @@ private:
                 continue;
             Package p;
             p.name = cells.value(nameCol);
-            if (p.name.isEmpty() || p.name.startsWith("--")) continue;
+            if (p.name.isEmpty() || p.name.startsWith("--"))
+                continue;
             p.summary = summaryCol >= 0 ? cells.value(summaryCol) : QString();
             p.version = versionCol >= 0 ? cells.value(versionCol) : QString();
             p.architecture = archCol >= 0 ? cells.value(archCol) : QString();
             p.repository = repoCol >= 0 ? cells.value(repoCol) : QString();
             p.availableVersion = availableCol >= 0 ? cells.value(availableCol) : QString();
-            p.status = cells.value(0);
+            p.status = cells.value(statusCol);
             result.append(p);
         }
-        Q_UNUSED(section);
         return result;
     }
 
     void populate(QListWidget *list, const QList<Package> &packages, int section) {
         list->clear();
         if (packages.isEmpty()) {
-            const QString title = section == 0 ? "No matching packages" :
-                                  section == 1 ? "No installed packages found" : "You're up to date";
-            const QString detail = section == 0 ? "Try another search term." :
-                                   section == 1 ? "Installed package results will appear here." :
-                                                  "There are no updates listed by zypper.";
-            showEmpty(list, title, detail);
+            showEmpty(list, section == 0 ? "No matching packages" : section == 1 ? "No installed packages found" : "No updates listed",
+                      section == 0 ? "Try a different search term." : section == 1 ? "The installed package query returned no records." : "zypper did not report any available updates.");
             return;
         }
-        for (const Package &package : packages) {
+        for (const Package &p : packages) {
             auto *item = new QListWidgetItem(list);
-            auto *row = new PackageRow(package, section == 1 ? "Installed" : section == 2 ? "Updates" : "Discover");
-            item->setSizeHint(QSize(0, 82));
+            item->setData(Qt::UserRole, QStringList{p.name, p.summary, p.version, p.availableVersion, p.architecture, p.repository, p.status});
+            auto *row = new PackageRow(p, section);
+            item->setSizeHint(QSize(0, 78));
             list->setItemWidget(item, row);
         }
     }
@@ -415,18 +535,21 @@ private:
     void addMessage(QListWidget *list, const QString &title, const QString &detail) {
         list->clear();
         auto *item = new QListWidgetItem(list);
-        auto *card = new QFrame;
-        card->setObjectName("messageCard");
-        auto *layout = new QVBoxLayout(card);
-        layout->setContentsMargins(20, 18, 20, 18);
+        auto *panel = new QFrame;
+        panel->setObjectName("messagePanel");
+        auto *layout = new QVBoxLayout(panel);
+        layout->setContentsMargins(20, 19, 20, 19);
+        layout->setSpacing(7);
         auto *titleLabel = new QLabel(title);
         titleLabel->setObjectName("messageTitle");
         auto *detailLabel = new QLabel(detail);
         detailLabel->setObjectName("messageDetail");
+        detailLabel->setWordWrap(true);
         layout->addWidget(titleLabel);
         layout->addWidget(detailLabel);
-        item->setSizeHint(QSize(0, 90));
-        list->setItemWidget(item, card);
+        item->setFlags(Qt::NoItemFlags);
+        item->setSizeHint(QSize(0, 94));
+        list->setItemWidget(item, panel);
     }
 
     void showEmpty(QListWidget *list, const QString &title, const QString &detail) {
@@ -434,8 +557,9 @@ private:
     }
 
     void showError(QListWidget *list, const QString &message) {
-        addMessage(list, "Couldn't load packages", message);
+        addMessage(list, "Couldn't read package records", message);
         status_->setText("●  ERROR");
+        resultCount_->setText("QUERY FAILED");
     }
 
     static QString friendlyError(const QString &stderrText, int exitCode) {
@@ -443,49 +567,62 @@ private:
         if (error.contains("No repositories defined", Qt::CaseInsensitive))
             return "No software repositories are configured. Add a repository in openSUSE before searching.";
         if (error.contains("Permission denied", Qt::CaseInsensitive))
-            return "The package query was denied by the system. No changes were made.";
+            return "The package query was denied. FYR made no changes to your system.";
         if (!error.isEmpty())
-            return "zypper couldn't complete the query. Check your network and repository configuration, then try again.";
+            return "zypper couldn't complete the query. Check repository configuration and try again.";
         return QString("The package query ended with status %1. No changes were made.").arg(exitCode);
     }
 
     void applyStyle() {
         setStyleSheet(R"(
-            QWidget#root { background: #f0f0e8; color: #20241e; }
-            QFrame#sidebar { background: #1d211d; border-right: 1px solid #30362e; }
-            QLabel#brand { color: #f1f2e9; font-size: 25px; font-weight: 900; letter-spacing: 2px; }
-            QLabel#brandCaption { color: #899184; font-size: 9px; font-weight: 800; letter-spacing: 1.4px; }
-            QLabel#eyebrow { color: #818a7c; font-size: 9px; font-weight: 800; letter-spacing: 1.5px; }
-            QPushButton#navButton, QPushButton#navActive { text-align: left; padding: 12px 13px; border: 0; border-radius: 6px; font-size: 12px; font-weight: 650; }
-            QPushButton#navButton { background: transparent; color: #aab0a3; }
-            QPushButton#navButton:hover { background: #2a3028; color: #f3f4eb; }
-            QPushButton#navActive { background: #30392a; color: #d7f36a; }
-            QFrame#systemCard { background: #272d25; border: 1px solid #394035; border-radius: 6px; }
-            QLabel#systemName { color: #e7e9df; font-size: 11px; font-weight: 700; }
-            QLabel#systemNote { color: #d7f36a; font-size: 9px; font-weight: 800; }
-            QLabel#pageTitle { color: #20241e; font-size: 34px; font-weight: 850; }
-            QLabel#pageSubtitle { color: #777e70; font-size: 12px; }
-            QLabel#status { color: #65764a; font-size: 9px; font-weight: 900; letter-spacing: 1px; }
-            QLineEdit#search { background: #fafaf5; border: 1px solid #d9ddcf; border-radius: 6px; padding: 13px 15px; color: #252a21; font-size: 12px; }
-            QLineEdit#search:focus { border: 1px solid #a8c64a; }
-            QPushButton#primary { background: #d7f36a; color: #20251b; border: 0; border-radius: 5px; padding: 0 22px; font-size: 10px; font-weight: 900; letter-spacing: 1px; }
-            QPushButton#primary:hover { background: #c8e65a; }
-            QPushButton#primary:disabled { background: #dfe4d2; color: #777e70; }
-            QPushButton#quietButton { background: transparent; border: 1px solid #cbd1c0; color: #5f6855; border-radius: 5px; padding: 8px 12px; font-size: 9px; font-weight: 800; }
-            QListWidget#packageList { background: transparent; border: 0; outline: 0; }
-            QFrame#packageRow { background: transparent; border: 0; border-bottom: 1px solid #d9ddcf; border-radius: 0; }
-            QFrame#packageRow:hover { background: #e8ebdf; }
-            QLabel#packageIcon { background: #e4e8da; border-radius: 7px; }
-            QLabel#packageName { color: #262b22; font-size: 12px; font-weight: 800; }
-            QLabel#packageSummary { color: #626a5c; font-size: 11px; }
-            QLabel#packageMeta { color: #929989; font-size: 9px; }
-            QLabel#packageBadge, QLabel#installedBadge { background: #e4e8da; color: #69735d; border-radius: 4px; padding: 5px 7px; font-size: 8px; font-weight: 900; }
-            QLabel#installedBadge { background: #dce9c4; color: #526b2c; }
-            QLabel#updateVersion { color: #667d36; font-size: 10px; font-weight: 800; }
-            QFrame#messageCard { background: #e8ebdf; border: 1px solid #d9ddcf; border-radius: 6px; }
-            QLabel#messageTitle { color: #30372a; font-size: 14px; font-weight: 800; }
-            QLabel#messageDetail { color: #737b6c; font-size: 11px; }
-            QLabel#footer { color: #8c9384; font-size: 9px; font-weight: 800; letter-spacing: .7px; }
+            QWidget#root { background:#242729; color:#e9e6de; }
+            QFrame#sidebar { background:#1b1e20; border-right:1px solid #383d3f; }
+            QLabel#brandMark { background:#d8794d; color:#211f1d; border-radius:5px; font-size:17px; font-weight:950; }
+            QLabel#brand { color:#f0ede5; font-size:20px; font-weight:900; letter-spacing:2px; }
+            QLabel#brandCaption { color:#777e7b; font-size:8px; font-weight:900; letter-spacing:1.6px; }
+            QLabel#eyebrow { color:#737c78; font-size:9px; font-weight:900; letter-spacing:1.7px; }
+            QPushButton#navButton, QPushButton#navActive { text-align:left; padding:10px 11px; border:0; border-radius:4px; font-size:11px; font-weight:750; }
+            QPushButton#navButton { background:transparent; color:#929995; }
+            QPushButton#navButton:hover { background:#292e30; color:#e9e6de; }
+            QPushButton#navActive { background:#34302c; color:#e68b63; border-left:2px solid #d8794d; }
+            QFrame#sideRule { background:#373c3d; max-height:1px; }
+            QLabel#systemName { color:#e5e2da; font-size:13px; font-weight:800; }
+            QLabel#systemMode { color:#d8794d; font-size:8px; font-weight:900; letter-spacing:1px; }
+            QWidget#mainSurface { background:#242729; }
+            QLabel#masthead { color:#7f8883; font-size:9px; font-weight:900; letter-spacing:1.4px; }
+            QLabel#status { color:#a2b38d; font-size:9px; font-weight:900; letter-spacing:1px; }
+            QLabel#pageKicker { color:#d8794d; font-size:9px; font-weight:900; letter-spacing:1.7px; }
+            QLabel#pageTitle { color:#f0ede5; font-size:39px; font-weight:850; }
+            QLabel#pageSubtitle { color:#9ba19b; font-size:11px; }
+            QLineEdit#search { background:#1c2022; border:1px solid #454b4c; border-radius:4px; padding:12px 14px; color:#eeeae2; font-size:11px; selection-background-color:#a95838; }
+            QLineEdit#search:focus { border:1px solid #d8794d; }
+            QPushButton#primary { background:#d8794d; color:#211f1d; border:0; border-radius:4px; padding:0 18px; font-size:9px; font-weight:950; letter-spacing:1px; }
+            QPushButton#primary:hover { background:#e58a60; }
+            QPushButton#primary:disabled { background:#625047; color:#b7a69d; }
+            QLabel#listCaption { color:#d6d4cc; font-size:9px; font-weight:900; letter-spacing:1.5px; }
+            QLabel#resultCount { color:#7e8782; font-size:8px; font-weight:900; letter-spacing:1px; }
+            QListWidget#packageList { background:transparent; border:0; outline:0; }
+            QListWidget#packageList::item { border-bottom:1px solid #3b4142; }
+            QListWidget#packageList::item:hover { background:#2c3132; }
+            QListWidget#packageList::item:selected { background:#34302c; }
+            QFrame#packageRow { background:transparent; border:0; }
+            QLabel#packageGlyph { background:#303638; border:1px solid #454b4b; border-radius:5px; }
+            QLabel#packageName { color:#efede5; font-size:12px; font-weight:850; }
+            QLabel#packageSummary { color:#a2a8a2; font-size:10px; }
+            QLabel#packageMeta { color:#747e79; font-size:8px; }
+            QLabel#packageTag, QLabel#installedTag, QLabel#updateTag { color:#8e9992; font-size:8px; font-weight:900; letter-spacing:1px; }
+            QLabel#installedTag { color:#a7bd8c; }
+            QLabel#updateTag { color:#e58a60; }
+            QLabel#inspectHint { color:#727b76; font-size:8px; font-weight:900; letter-spacing:1px; }
+            QFrame#messagePanel { background:#292e30; border:1px solid #414748; border-radius:4px; }
+            QLabel#messageTitle { color:#e8e5dc; font-size:13px; font-weight:850; }
+            QLabel#messageDetail { color:#969f99; font-size:10px; }
+            QLabel#footer { color:#727c77; font-size:8px; font-weight:900; letter-spacing:1px; }
+            QPushButton#quietButton { background:transparent; border:1px solid #4a5151; color:#aeb4ad; border-radius:4px; padding:8px 11px; font-size:8px; font-weight:900; letter-spacing:1px; }
+            QPushButton#quietButton:hover { border-color:#d8794d; color:#e58a60; }
+            QScrollBar:vertical { background:transparent; width:9px; margin:0; }
+            QScrollBar::handle:vertical { background:#4b5352; min-height:25px; border-radius:4px; }
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height:0; }
         )");
     }
 
@@ -498,13 +635,14 @@ private:
     QPushButton *discoverButton_{};
     QPushButton *installedButton_{};
     QPushButton *updatesButton_{};
+    QLabel *pageKicker_{};
     QLabel *pageTitle_{};
     QLabel *pageSubtitle_{};
     QLabel *status_{};
-    QLabel *footerLabel_{};
+    QLabel *listCaption_{};
+    QLabel *resultCount_{};
     QProcess *process_{};
     int currentSection_ = 0;
-    int currentRequest_ = 0;
     bool installedLoaded_ = false;
     bool updatesLoaded_ = false;
 };
