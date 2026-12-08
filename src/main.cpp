@@ -100,8 +100,8 @@ public:
         auto *nav = new QHBoxLayout;
         nav->setSpacing(22);
         catalogue_ = makeMode("CATALOGUE", true);
-        installed_ = makeMode("ON THIS MACHINE");
-        updates_ = makeMode("CHANGES");
+        installed_ = makeMode("ON THIS MACHINE", false);
+        updates_ = makeMode("CHANGES", false);
         nav->addWidget(catalogue_);
         nav->addWidget(installed_);
         nav->addWidget(updates_);
