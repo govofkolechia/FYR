@@ -1,15 +1,17 @@
 # FYR
 
-**FYR** is an independent graphical package manager prototype for openSUSE Tumbleweed.
+**FYR** is an independent graphical package manager for openSUSE Tumbleweed, built with Qt 6 and C++.
 
-The first milestone focuses on a clean desktop interface and read-only package discovery. It does not install, remove, or update packages.
+The current milestone is a polished, read-only package browser. It queries zypper in the background and presents package information as native GUI rows—never as terminal output.
 
 ## Current features
 
-- Search packages with `zypper search --details`
-- List installed packages
-- Check available updates
-- Native Qt 6 desktop interface
+- Discover packages by name or description
+- Browse installed packages
+- Review available updates
+- Native Qt 6 interface with a light, modern visual design
+- Friendly status and error messages
+- Read-only operation: no package changes are performed
 
 ## Requirements
 
@@ -37,8 +39,8 @@ cmake --build build --parallel
 
 ## Safety boundary
 
-This prototype only runs read-only zypper queries. Package-changing operations will require explicit user confirmation and a clear transaction preview before they are implemented.
+This milestone only runs read-only zypper queries. Installing, removing, or updating packages is not implemented. Future package-changing operations must show a transaction preview and require explicit confirmation.
 
 ## Project status
 
-Early development. APIs, layout, and functionality may change.
+Early development. Package output parsing and behavior should be tested on openSUSE Tumbleweed before relying on it.
