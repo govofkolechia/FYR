@@ -39,10 +39,16 @@ public:
         outer->setContentsMargins(16, 12, 16, 12);
         outer->setSpacing(14);
 
-        auto *icon = new QLabel(package.name.left(1).toUpper());
+        auto *icon = new QLabel;
         icon->setObjectName("packageIcon");
         icon->setAlignment(Qt::AlignCenter);
         icon->setFixedSize(42, 42);
+        QIcon packageIcon = QIcon::fromTheme(package.name);
+        if (packageIcon.isNull())
+            packageIcon = QIcon::fromTheme("package-x-generic");
+        if (packageIcon.isNull())
+            packageIcon = QApplication::style()->standardIcon(QStyle::SP_FileIcon);
+        icon->setPixmap(packageIcon.pixmap(24, 24));
         outer->addWidget(icon, 0, Qt::AlignVCenter);
 
         auto *details = new QVBoxLayout;
@@ -87,7 +93,7 @@ public:
 class FyrWindow final : public QMainWindow {
 public:
     FyrWindow() {
-        setWindowTitle("FYR");
+        setWindowTitle("FYR — Software Observatory");
         setMinimumSize(900, 620);
         resize(1180, 760);
 
@@ -444,40 +450,41 @@ private:
 
     void applyStyle() {
         setStyleSheet(R"(
-            QWidget#root { background: #f5f6f8; color: #20242b; }
-            QFrame#sidebar { background: #ffffff; border-right: 1px solid #e7e9ed; }
-            QLabel#brand { color: #20242b; font-size: 31px; font-weight: 900; letter-spacing: 2px; }
-            QLabel#brandCaption { color: #969da8; font-size: 9px; font-weight: 700; letter-spacing: 1px; }
-            QLabel#eyebrow { color: #a0a6af; font-size: 10px; font-weight: 800; letter-spacing: 1.2px; }
-            QPushButton#navButton, QPushButton#navActive { text-align: left; padding: 12px 13px; border: 0; border-radius: 8px; font-size: 13px; font-weight: 600; }
-            QPushButton#navButton { background: transparent; color: #727a86; }
-            QPushButton#navButton:hover { background: #f4f5f7; color: #272c34; }
-            QPushButton#navActive { background: #fff1e5; color: #c76b22; }
-            QFrame#systemCard { background: #f7f8fa; border: 1px solid #eceef1; border-radius: 10px; }
-            QLabel#systemName { color: #343a43; font-size: 11px; font-weight: 700; }
-            QLabel#systemNote { color: #8e96a1; font-size: 10px; }
-            QLabel#pageTitle { color: #20242b; font-size: 27px; font-weight: 750; }
-            QLabel#pageSubtitle { color: #8b929d; font-size: 12px; }
-            QLabel#status { color: #668f66; font-size: 10px; font-weight: 800; letter-spacing: 1px; }
-            QLineEdit#search { background: #ffffff; border: 1px solid #e3e6eb; border-radius: 9px; padding: 13px 15px; color: #252a32; font-size: 12px; }
-            QLineEdit#search:focus { border: 1px solid #e5a16b; }
-            QPushButton#primary { background: #d87932; color: white; border: 0; border-radius: 8px; padding: 0 22px; font-size: 12px; font-weight: 700; }
-            QPushButton#primary:hover { background: #c96a26; }
-            QPushButton#primary:disabled { background: #d8c3b3; }
-            QPushButton#quietButton { background: #ffffff; border: 1px solid #e4e7eb; color: #6d7580; border-radius: 7px; padding: 8px 12px; font-size: 11px; }
+            QWidget#root { background: #f0f0e8; color: #20241e; }
+            QFrame#sidebar { background: #1d211d; border-right: 1px solid #30362e; }
+            QLabel#brand { color: #f1f2e9; font-size: 25px; font-weight: 900; letter-spacing: 2px; }
+            QLabel#brandCaption { color: #899184; font-size: 9px; font-weight: 800; letter-spacing: 1.4px; }
+            QLabel#eyebrow { color: #818a7c; font-size: 9px; font-weight: 800; letter-spacing: 1.5px; }
+            QPushButton#navButton, QPushButton#navActive { text-align: left; padding: 12px 13px; border: 0; border-radius: 6px; font-size: 12px; font-weight: 650; }
+            QPushButton#navButton { background: transparent; color: #aab0a3; }
+            QPushButton#navButton:hover { background: #2a3028; color: #f3f4eb; }
+            QPushButton#navActive { background: #30392a; color: #d7f36a; }
+            QFrame#systemCard { background: #272d25; border: 1px solid #394035; border-radius: 6px; }
+            QLabel#systemName { color: #e7e9df; font-size: 11px; font-weight: 700; }
+            QLabel#systemNote { color: #d7f36a; font-size: 9px; font-weight: 800; }
+            QLabel#pageTitle { color: #20241e; font-size: 34px; font-weight: 850; }
+            QLabel#pageSubtitle { color: #777e70; font-size: 12px; }
+            QLabel#status { color: #65764a; font-size: 9px; font-weight: 900; letter-spacing: 1px; }
+            QLineEdit#search { background: #fafaf5; border: 1px solid #d9ddcf; border-radius: 6px; padding: 13px 15px; color: #252a21; font-size: 12px; }
+            QLineEdit#search:focus { border: 1px solid #a8c64a; }
+            QPushButton#primary { background: #d7f36a; color: #20251b; border: 0; border-radius: 5px; padding: 0 22px; font-size: 10px; font-weight: 900; letter-spacing: 1px; }
+            QPushButton#primary:hover { background: #c8e65a; }
+            QPushButton#primary:disabled { background: #dfe4d2; color: #777e70; }
+            QPushButton#quietButton { background: transparent; border: 1px solid #cbd1c0; color: #5f6855; border-radius: 5px; padding: 8px 12px; font-size: 9px; font-weight: 800; }
             QListWidget#packageList { background: transparent; border: 0; outline: 0; }
-            QFrame#packageRow { background: #ffffff; border: 1px solid #eaecf0; border-radius: 10px; }
-            QLabel#packageIcon { background: #fff2e7; color: #cb702c; border-radius: 10px; font-size: 18px; font-weight: 800; }
-            QLabel#packageName { color: #292e36; font-size: 13px; font-weight: 700; }
-            QLabel#packageSummary { color: #7f8792; font-size: 11px; }
-            QLabel#packageMeta { color: #a0a6af; font-size: 10px; }
-            QLabel#packageBadge, QLabel#installedBadge { background: #f3f5f7; color: #818995; border-radius: 5px; padding: 5px 7px; font-size: 8px; font-weight: 800; }
-            QLabel#installedBadge { background: #edf6ee; color: #648b68; }
-            QLabel#updateVersion { color: #54865b; font-size: 11px; font-weight: 700; }
-            QFrame#messageCard { background: #ffffff; border: 1px solid #eaecf0; border-radius: 10px; }
-            QLabel#messageTitle { color: #303640; font-size: 14px; font-weight: 700; }
-            QLabel#messageDetail { color: #8a929d; font-size: 11px; }
-            QLabel#footer { color: #9aa1ab; font-size: 10px; }
+            QFrame#packageRow { background: transparent; border: 0; border-bottom: 1px solid #d9ddcf; border-radius: 0; }
+            QFrame#packageRow:hover { background: #e8ebdf; }
+            QLabel#packageIcon { background: #e4e8da; border-radius: 7px; }
+            QLabel#packageName { color: #262b22; font-size: 12px; font-weight: 800; }
+            QLabel#packageSummary { color: #626a5c; font-size: 11px; }
+            QLabel#packageMeta { color: #929989; font-size: 9px; }
+            QLabel#packageBadge, QLabel#installedBadge { background: #e4e8da; color: #69735d; border-radius: 4px; padding: 5px 7px; font-size: 8px; font-weight: 900; }
+            QLabel#installedBadge { background: #dce9c4; color: #526b2c; }
+            QLabel#updateVersion { color: #667d36; font-size: 10px; font-weight: 800; }
+            QFrame#messageCard { background: #e8ebdf; border: 1px solid #d9ddcf; border-radius: 6px; }
+            QLabel#messageTitle { color: #30372a; font-size: 14px; font-weight: 800; }
+            QLabel#messageDetail { color: #737b6c; font-size: 11px; }
+            QLabel#footer { color: #8c9384; font-size: 9px; font-weight: 800; letter-spacing: .7px; }
         )");
     }
 
